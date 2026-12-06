@@ -4,6 +4,7 @@ local _, ns = ...
 local SafeBool = ns.SafeBool
 local SafeNumber = ns.SafeNumber
 local IsUsableFrame = ns.IsUsableFrame
+local IsReadableTable = ns.IsReadableTable
 
 -- Elements that receive QoL interaction reveals
 local ACTION_BAR_KEYS = {
@@ -130,7 +131,7 @@ end
 local function GetTopMouseFocus()
 	if GetMouseFoci then
 		local foci = GetMouseFoci()
-		if type(foci) == "table" and foci[1] then
+		if IsReadableTable(foci) and foci[1] then
 			return foci[1]
 		end
 	end
@@ -257,7 +258,7 @@ local function ResolveDynamic(key, list)
 		if #list == 0 and mm then FindCoords(mm, 2) end
 	elseif key == "minimapmail" then
 		if cluster then
-			if type(cluster.IndicatorFrame) == "table" then
+			if IsReadableTable(cluster.IndicatorFrame) then
 				AddUniqueFrame(list, cluster.IndicatorFrame.MailFrame, key, detach)
 			end
 			AddUniqueFrame(list, cluster.MailFrame, key, detach)
@@ -406,13 +407,13 @@ local function IsFrameHovered(frame, elementKey, mouseFocus, pad)
 			return false
 		end
 		local auraReach = reach > 0 and reach or 12
-		local buttons = (type(frame.auraFrames) == "table" and #frame.auraFrames > 0) and frame.auraFrames
+		local buttons = (IsReadableTable(frame.auraFrames) and #frame.auraFrames > 0) and frame.auraFrames
 			or (IsUsableFrame(frame.AuraContainer) and frame.AuraContainer.GetChildren and { frame.AuraContainer:GetChildren() })
 			or nil
 		if buttons then
 			for _, btn in ipairs(buttons) do
 				if IsUsableFrame(btn) and SafeBool(btn:IsVisible()) and btn.IsMouseEnabled and SafeBool(btn:IsMouseEnabled())
-					and type(btn.buttonInfo) == "table" and btn.buttonInfo.texture ~= nil
+					and btn.buttonInfo ~= nil and (not IsReadableTable(btn.buttonInfo) or btn.buttonInfo.texture ~= nil)
 					and btn.IsMouseOver and SafeBool(btn:IsMouseOver(auraReach, -auraReach, -auraReach, auraReach)) then
 					return true
 				end
@@ -528,7 +529,7 @@ function GetBuffIconButtons()
 	if not IsUsableFrame(bf) then
 		return nil
 	end
-	if type(bf.auraFrames) == "table" and #bf.auraFrames > 0 then
+	if IsReadableTable(bf.auraFrames) and #bf.auraFrames > 0 then
 		return bf.auraFrames
 	end
 	if IsUsableFrame(bf.AuraContainer) and bf.AuraContainer.GetChildren then
@@ -539,7 +540,7 @@ end
 
 local function GetBuffButtonTexture(btn)
 	local info = btn.buttonInfo
-	if type(info) == "table" then
+	if IsReadableTable(info) then
 		if info.texture ~= nil and not ns.IsSecret(info.texture) then
 			return info.texture
 		end

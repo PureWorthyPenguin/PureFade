@@ -4,6 +4,7 @@ local _, ns = ...
 local SafeNumber = ns.SafeNumber
 local SafeBool = ns.SafeBool
 local IsSecret = ns.IsSecret
+local IsReadableTable = ns.IsReadableTable
 
 -- Resources that rest at 0 rather than 100%
 local EMPTY_AT_REST = {
@@ -134,15 +135,15 @@ local function BuildQuestSnapshot()
 		local num = SafeNumber(C_QuestLog.GetNumQuestLogEntries()) or 0
 		for i = 1, num do
 			local info = C_QuestLog.GetInfo(i)
-			if type(info) == "table" and not info.isHeader and SafeNumber(info.questID) and info.questID > 0 then
+			if IsReadableTable(info) and not SafeBool(info.isHeader) and SafeNumber(info.questID) and info.questID > 0 then
 				local qid = info.questID
 				local parts = {}
 				if C_QuestLog.GetQuestObjectives then
 					local objs = C_QuestLog.GetQuestObjectives(qid)
-					if type(objs) == "table" then
+					if IsReadableTable(objs) then
 						for j, o in ipairs(objs) do
-							local txt = (type(o) == "table" and type(o.text) == "string" and not IsSecret(o.text)) and o.text or ""
-							local fin = (type(o) == "table" and SafeBool(o.finished)) and "1" or "0"
+							local txt = (IsReadableTable(o) and type(o.text) == "string" and not IsSecret(o.text)) and o.text or ""
+							local fin = (IsReadableTable(o) and SafeBool(o.finished)) and "1" or "0"
 							parts[j] = txt .. ":" .. fin
 						end
 					end
@@ -156,16 +157,17 @@ local function BuildQuestSnapshot()
 		local num = SafeNumber(GetNumQuestLogEntries()) or 0
 		for i = 1, num do
 			local title, _, _, isHeader, _, isComplete, _, questID = GetQuestLogTitle(i)
-			if not isHeader and SafeNumber(questID) and questID > 0 then
+			if not SafeBool(isHeader) and SafeNumber(questID) and questID > 0 then
 				local parts = {}
 				if GetNumQuestLeaderBoards and GetQuestLogLeaderBoard then
 					local nObj = SafeNumber(GetNumQuestLeaderBoards(i)) or 0
 					for j = 1, nObj do
 						local text, _, finished = GetQuestLogLeaderBoard(j, i)
-						parts[j] = tostring(text or "") .. ":" .. (finished and "1" or "0")
+						local safeText = (text ~= nil and not IsSecret(text)) and tostring(text) or ""
+						parts[j] = safeText .. ":" .. (SafeBool(finished) and "1" or "0")
 					end
 				end
-				snap[questID] = table.concat(parts, "|") .. "#" .. tostring(isComplete or 0)
+				snap[questID] = table.concat(parts, "|") .. "#" .. tostring(SafeNumber(isComplete) or 0)
 			end
 		end
 	end
@@ -308,16 +310,27 @@ eventFrame:SetScript("OnEvent", function(_, event, unit, arg2)
 				local gotIcon = false
 				local onlyRemoved = false
 
-				if type(arg2) == "table" and not IsSecret(arg2) then
-					local hasAdded = arg2.addedAuras ~= nil and #arg2.addedAuras > 0
-					local hasUpdated = arg2.updatedAuraInstanceIDs ~= nil and #arg2.updatedAuraInstanceIDs > 0
-					local hasRemoved = arg2.removedAuraInstanceIDs ~= nil and #arg2.removedAuraInstanceIDs > 0
-					changed = (arg2.isFullUpdate == true) or hasAdded or hasUpdated or hasRemoved
+				if IsReadableTable(arg2) then
+					local isFull = SafeBool(arg2.isFullUpdate)
+					local addedTbl = arg2.addedAuras
+					local updatedTbl = arg2.updatedAuraInstanceIDs
+					local removedTbl = arg2.removedAuraInstanceIDs
 
-					if hasAdded then
+					local addedReadable = IsReadableTable(addedTbl)
+					local updatedReadable = IsReadableTable(updatedTbl)
+					local removedReadable = IsReadableTable(removedTbl)
+
+					-- Secret tables cannot be length-checked (#) or iterated, but being non-nil
+					-- still indicates that Blizzard populated that change bucket.
+					local hasAdded = (addedReadable and #addedTbl > 0) or (addedTbl ~= nil and not addedReadable)
+					local hasUpdated = (updatedReadable and #updatedTbl > 0) or (updatedTbl ~= nil and not updatedReadable)
+					local hasRemoved = (removedReadable and #removedTbl > 0) or (removedTbl ~= nil and not removedReadable)
+					changed = isFull or hasAdded or hasUpdated or hasRemoved
+
+					if addedReadable and #addedTbl > 0 then
 						local anyHelpfulOrUnknown = false
-						for _, aura in ipairs(arg2.addedAuras) do
-							if type(aura) == "table" and not IsSecret(aura) then
+						for _, aura in ipairs(addedTbl) do
+							if IsReadableTable(aura) then
 								local isHarmful = SafeBool(aura.isHarmful)
 								if not isHarmful then
 									anyHelpfulOrUnknown = true
@@ -331,15 +344,15 @@ eventFrame:SetScript("OnEvent", function(_, event, unit, arg2)
 								anyHelpfulOrUnknown = true
 							end
 						end
-						if not anyHelpfulOrUnknown and not hasUpdated and not hasRemoved and arg2.isFullUpdate ~= true then
+						if not anyHelpfulOrUnknown and not hasUpdated and not hasRemoved and not isFull then
 							changed = false
 						end
 					end
-					if hasUpdated and C_UnitAuras and C_UnitAuras.GetAuraDataByAuraInstanceID then
-						for _, id in ipairs(arg2.updatedAuraInstanceIDs) do
+					if updatedReadable and #updatedTbl > 0 and C_UnitAuras and C_UnitAuras.GetAuraDataByAuraInstanceID then
+						for _, id in ipairs(updatedTbl) do
 							if SafeNumber(id) then
 								local ok, aura = pcall(C_UnitAuras.GetAuraDataByAuraInstanceID, "player", id)
-								if ok and type(aura) == "table" and not IsSecret(aura) then
+								if ok and IsReadableTable(aura) then
 									local isHarmful = SafeBool(aura.isHarmful)
 									local icon = aura.icon
 									if not isHarmful and icon ~= nil and not IsSecret(icon) then
@@ -350,7 +363,7 @@ eventFrame:SetScript("OnEvent", function(_, event, unit, arg2)
 							end
 						end
 					end
-					if hasRemoved and not hasAdded and not hasUpdated then
+					if hasRemoved and not hasAdded and not hasUpdated and not isFull then
 						onlyRemoved = true
 					end
 				else
@@ -405,10 +418,10 @@ local function RefreshTracking()
 
 	-- 1. Modern / Forever C_Minimap tracking list
 	if C_Minimap and C_Minimap.GetNumTrackingTypes and C_Minimap.GetTrackingInfo then
-		local num = C_Minimap.GetNumTrackingTypes() or 0
+		local num = SafeNumber(C_Minimap.GetNumTrackingTypes()) or 0
 		for i = 1, num do
 			local ok, info = pcall(C_Minimap.GetTrackingInfo, i)
-			if ok and type(info) == "table" and SafeBool(info.active) then
+			if ok and IsReadableTable(info) and SafeBool(info.active) then
 				local spellID = SafeNumber(info.spellID)
 				if spellID and TRACKING_SPELLS[spellID] then
 					found = true
@@ -424,16 +437,20 @@ local function RefreshTracking()
 			local spellID
 			if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
 				local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
-				if not ok or IsSecret(aura) or not aura then
+				if not ok or aura == nil then
 					break
 				end
-				spellID = SafeNumber(aura.spellId)
+				if IsReadableTable(aura) then
+					spellID = SafeNumber(aura.spellId)
+				end
 			elseif UnitBuff then
 				local name, _, _, _, _, _, _, _, _, id = UnitBuff("player", i)
-				if IsSecret(name) or not name then
+				if name == nil then
 					break
 				end
-				spellID = SafeNumber(id)
+				if not IsSecret(name) then
+					spellID = SafeNumber(id)
+				end
 			else
 				break
 			end
@@ -447,10 +464,12 @@ local function RefreshTracking()
 	-- 3. Classic GetTrackingTexture fallback
 	if not found and GetTrackingTexture then
 		local icon = GetTrackingTexture()
-		if type(icon) == "string" then
-			found = TRACKING_ICONS[icon:lower()] or false
-		elseif type(icon) == "number" then
-			found = TRACKING_ICONS[icon] or false
+		if icon ~= nil and not IsSecret(icon) then
+			if type(icon) == "string" then
+				found = TRACKING_ICONS[icon:lower()] or false
+			elseif type(icon) == "number" then
+				found = TRACKING_ICONS[icon] or false
+			end
 		end
 	end
 
@@ -473,7 +492,7 @@ local function RefreshDebuffs()
 			if IsSecret(aura) then
 				found = true
 				break
-			elseif type(aura) == "table" then
+			elseif IsReadableTable(aura) then
 				local spellId = SafeNumber(aura.spellId)
 				local name = (type(aura.name) == "string" and not IsSecret(aura.name)) and aura.name or nil
 				if spellId ~= GHOST_DEBUFF_SPELL_ID and name ~= "Ghost" then
@@ -505,14 +524,14 @@ local function RefreshDebuffs()
 	if not found and not isDead then
 		local df = _G.DebuffFrame
 		if ns.IsUsableFrame(df) and SafeBool(df:IsShown()) then
-			local buttons = (type(df.auraFrames) == "table" and #df.auraFrames > 0) and df.auraFrames
+			local buttons = (IsReadableTable(df.auraFrames) and #df.auraFrames > 0) and df.auraFrames
 				or (ns.IsUsableFrame(df.AuraContainer) and df.AuraContainer.GetChildren and { df.AuraContainer:GetChildren() })
 				or nil
 			if buttons then
 				for _, btn in ipairs(buttons) do
 					if ns.IsUsableFrame(btn) and SafeBool(btn:IsVisible())
 						and btn.IsMouseEnabled and SafeBool(btn:IsMouseEnabled()) then
-						if type(btn.buttonInfo) ~= "table" or btn.buttonInfo.texture ~= nil then
+						if not IsReadableTable(btn.buttonInfo) or btn.buttonInfo.texture ~= nil then
 							found = true
 							break
 						end
@@ -722,20 +741,24 @@ local function RefreshExpiringBuffs(now, threshold)
 		local duration, expTime, icon
 		if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
 			local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
-			if not ok or IsSecret(aura) or not aura then
+			if not ok or aura == nil then
 				break
 			end
-			duration = SafeNumber(aura.duration)
-			expTime = SafeNumber(aura.expirationTime)
-			icon = (aura.icon ~= nil and not IsSecret(aura.icon)) and aura.icon or nil
+			if IsReadableTable(aura) then
+				duration = SafeNumber(aura.duration)
+				expTime = SafeNumber(aura.expirationTime)
+				icon = (aura.icon ~= nil and not IsSecret(aura.icon)) and aura.icon or nil
+			end
 		elseif UnitBuff then
 			local name, tex, _, _, dur, exp = UnitBuff("player", i)
-			if IsSecret(name) or not name then
+			if name == nil then
 				break
 			end
-			duration = SafeNumber(dur)
-			expTime = SafeNumber(exp)
-			icon = (tex ~= nil and not IsSecret(tex)) and tex or nil
+			if not IsSecret(name) then
+				duration = SafeNumber(dur)
+				expTime = SafeNumber(exp)
+				icon = (tex ~= nil and not IsSecret(tex)) and tex or nil
+			end
 		else
 			break
 		end

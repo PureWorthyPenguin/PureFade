@@ -2,6 +2,7 @@
 local _, ns = ...
 
 local IsUsableFrame = ns.IsUsableFrame
+local IsReadableTable = ns.IsReadableTable
 local SafeBool = ns.SafeBool
 local SafeNumber = ns.SafeNumber
 
@@ -207,7 +208,7 @@ local pickerTargetName, pickerTargetOwner, pickerCallback
 local function GetTopMouseFrame()
 	if GetMouseFoci then
 		local foci = GetMouseFoci()
-		if type(foci) == "table" then
+		if IsReadableTable(foci) then
 			for _, f in ipairs(foci) do
 				if f ~= pickerCatcher and f ~= pickerHighlight and f ~= pickerBanner and f ~= WorldFrame then
 					return f

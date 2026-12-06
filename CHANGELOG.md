@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.1
+- **Fixed Combat `UNIT_AURA` Secret-Table Lua Errors:** Guarded nested `UNIT_AURA` payload tables (`addedAuras`, `updatedAuraInstanceIDs`, `removedAuraInstanceIDs`) and `isFullUpdate` against WoW Forever (`16001`) secret tables and secret booleans using `canaccesstable` / `issecrettable` / `issecretvalue`, eliminating `attempt to get length of a secret table value` errors during combat (e.g. popping Blood Fury, procs, or receiving combat debuffs).
+- **Broader Secret-Table Hardening:** Added a shared `IsReadableTable` helper and hardened Blizzard table reads across quest snapshots, tracking/debuff/expiring-buff scans, aura hover detection, and mouse-focus lookups so secret aura slots never throw or cut buff scans short.
+
 ## v1.1.0
 - **Hold to Peek All UI Keybind:** Added a native Blizzard keybinding under *Options → Keybindings → PureFade* (`Hold to Peek All UI`) to temporarily reveal all faded UI while held, plus a **Set Keybind** shortcut button under *General* that jumps straight to it and highlights the row.
 - **Edit Mode Auto-Pause & Cutscene / `Alt+Z` Respect:** Automatically restores all faded UI to 100% while Blizzard Edit Mode is open and short-circuits fading during cutscenes or `Alt+Z`.

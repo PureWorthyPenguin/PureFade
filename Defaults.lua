@@ -1,11 +1,41 @@
 -- PureFade: Catalog of WoW Forever UI elements, triggers, starter groups, and defaults.
 local _, ns = ...
 
--- Safe value helpers for WoW Forever (secret values & forbidden frames)
+-- Safe value helpers for WoW Forever (secret values, secret tables & forbidden frames)
 local issecretvalue = _G.issecretvalue
+local issecrettable = _G.issecrettable
+local canaccesstable = _G.canaccesstable
 
 function ns.IsSecret(val)
-	return issecretvalue ~= nil and issecretvalue(val) == true
+	if issecretvalue ~= nil and issecretvalue(val) == true then
+		return true
+	end
+	if type(val) == "table" then
+		if canaccesstable ~= nil then
+			if not canaccesstable(val) then
+				return true
+			end
+		elseif issecrettable ~= nil and issecrettable(val) == true then
+			return true
+		end
+	end
+	return false
+end
+
+function ns.IsReadableTable(val)
+	if type(val) ~= "table" then
+		return false
+	end
+	if issecretvalue ~= nil and issecretvalue(val) == true then
+		return false
+	end
+	if canaccesstable ~= nil then
+		return canaccesstable(val) == true
+	end
+	if issecrettable ~= nil and issecrettable(val) == true then
+		return false
+	end
+	return true
 end
 
 function ns.SafeNumber(val)
@@ -23,7 +53,7 @@ function ns.SafeBool(val)
 end
 
 function ns.IsUsableFrame(obj)
-	if type(obj) ~= "table" or type(obj.GetObjectType) ~= "function" then
+	if not ns.IsReadableTable(obj) or type(obj.GetObjectType) ~= "function" then
 		return false
 	end
 	if obj.IsForbidden and obj:IsForbidden() then
