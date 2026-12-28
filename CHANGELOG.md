@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.2
+- **Controller Forever Compatibility (Zero-Config):** Automatically detects **Controller Forever** and leaves all `ControllerForever*` frames untouched while yielding `Gamepad Action Bars` (`GamepadMainActionBarFrame`), `Gamepad Reticle` (`GamepadReticle`), and any active Controller Forever Cast Bar or Keyboard Mode hidden Blizzard bars so Controller Forever's own visibility engine (*Layout Opacity*, *Show on Press*, *Hide While Mounted/Resting*) works natively alongside PureFade.
+- **Controller Forever Settings & Picker Guard:** Added a **Controller Forever (Detected)** compatibility card on the **Addons** page (visible only when Controller Forever is loaded; ON by default), `Managed by CF` status hints on yielded rows in **Elements**, `/purefade why` yield reporting, and Visual Frame Picker detection so CF buttons aren't accidentally added as custom frames.
+
 ## v1.1.1
 - **Fixed Combat `UNIT_AURA` Secret-Table Lua Errors:** Guarded nested `UNIT_AURA` payload tables (`addedAuras`, `updatedAuraInstanceIDs`, `removedAuraInstanceIDs`) and `isFullUpdate` against WoW Forever (`16001`) secret tables and secret booleans using `canaccesstable` / `issecrettable` / `issecretvalue`, eliminating `attempt to get length of a secret table value` errors during combat (e.g. popping Blood Fury, procs, or receiving combat debuffs).
 - **Broader Secret-Table Hardening:** Added a shared `IsReadableTable` helper and hardened Blizzard table reads across quest snapshots, tracking/debuff/expiring-buff scans, aura hover detection, and mouse-focus lookups so secret aura slots never throw or cut buff scans short.

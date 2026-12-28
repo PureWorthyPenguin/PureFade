@@ -154,11 +154,24 @@ local function IsDescendantOf(child, ancestor)
 	return false
 end
 
-local function AddUniqueFrame(list, frame, elementKey, detach)
+local function AddUniqueFrame(list, frame, elementKey, detach, db)
 	if not IsUsableFrame(frame) then
 		return
 	end
 	if not frame.SetAlpha then
+		return
+	end
+	if ns.GetControllerForeverYieldReason and ns.GetControllerForeverYieldReason(frame, elementKey, db) then
+		-- If PureFade was previously fading GamepadMainActionBarFrame/GamepadReticle before a live handoff,
+		-- restore once so it isn't stranded at 0 (at login frameAlpha[frame] is nil so SetAlpha is never called).
+		if frameAlpha[frame] ~= nil and frameAlpha[frame] < 0.99
+			and (frame == _G.GamepadMainActionBarFrame or frame == _G.GamepadReticle) then
+			pcall(frame.SetAlpha, frame, 1)
+		end
+		frameAlpha[frame] = nil
+		frameTargetAlpha[frame] = nil
+		secretCurveFrames[frame] = nil
+		frameElementKey[frame] = nil
 		return
 	end
 	for _, existing in ipairs(list) do
@@ -337,7 +350,7 @@ function ns.DiscoverFrames()
 				-- and skip legacy MicroButtonAndBagsBar when modern MicroMenuContainer exists.
 				if not (name == "Minimap" and IsUsableFrame(_G.MinimapCluster))
 					and not (name == "MicroButtonAndBagsBar" and IsUsableFrame(_G.MicroMenuContainer)) then
-					AddUniqueFrame(list, _G[name], el.key, detach)
+					AddUniqueFrame(list, _G[name], el.key, detach, db)
 				end
 			end
 		end
@@ -357,7 +370,7 @@ function ns.DiscoverFrames()
 				if cfg and cfg.enabled ~= false then
 					if entry.frames then
 						for _, name in ipairs(entry.frames) do
-							AddUniqueFrame(list, _G[name], key, false)
+							AddUniqueFrame(list, _G[name], key, false, db)
 						end
 					end
 					TrackList(key, list)
@@ -383,7 +396,7 @@ function ns.DiscoverFrames()
 		for frameName in pairs(db.customFrames) do
 			local key = "custom:" .. frameName
 			local list = {}
-			AddUniqueFrame(list, _G[frameName], key, false)
+			AddUniqueFrame(list, _G[frameName], key, false, db)
 			TrackList(key, list)
 		end
 	end
@@ -1230,7 +1243,10 @@ function ns.DebugWhy(filter)
 		if fLower == "" or key:lower():find(fLower, 1, true) then
 			local cfg, followedKey = GetElementConfig(db, key)
 			local frames = elementFrames[key]
-			if cfg and frames and #frames > 0 then
+			if ns.IsElementYieldedToControllerForever and ns.IsElementYieldedToControllerForever(key, db) and (not frames or #frames == 0) then
+				print(("  |cff77ccff%s|r [Yielded to Controller Forever]"):format(key))
+				shown = shown + 1
+			elseif cfg and frames and #frames > 0 then
 				local reasons = {}
 				if cfg.alwaysShow then reasons[#reasons + 1] = "AlwaysShow" end
 				if elementHoverUntil[key] and now < elementHoverUntil[key] then

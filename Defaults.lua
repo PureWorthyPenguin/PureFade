@@ -371,6 +371,7 @@ function ns.BuildDefaultGeneral()
 		chatPeekLinesOnly = true,-- Chat Peek shows only newly arrived lines (overlay)
 		buffPeekOnlyNew = true,  -- Buff Peek shows only newly gained/refreshed buff icons in-place
 		fadeWhenDead = true,     -- Suppress automatic triggers while dead/ghost (hover & chat peeks still work)
+		compatControllerForever = true, -- Leave Controller Forever frames & CF-managed Blizzard bars untouched when ControllerForever is loaded
 	}
 end
 

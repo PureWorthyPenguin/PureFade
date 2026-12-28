@@ -85,6 +85,14 @@ local function CollectSearchItems()
 		page = "addons",
 		pageLabel = "Addons",
 	}
+	if ns.IsControllerForeverLoaded and ns.IsControllerForeverLoaded() then
+		items[#items + 1] = {
+			label = "Controller Forever (Compatibility)",
+			search = "controller forever cf gamepad compatibility ignore untouched",
+			page = "addons",
+			pageLabel = "Addons",
+		}
+	end
 	if ns.SUPPORTED_ADDONS then
 		for _, entry in ipairs(ns.SUPPORTED_ADDONS) do
 			if ns.IsAddOnLoadedSafe(entry.addon) then
@@ -651,6 +659,12 @@ local function LaunchFramePicker(returnPage)
 	if not ns.StartFramePicker then return end
 	ns.StartFramePicker(function(frameName, existingOwner)
 		if existingOwner then
+			if existingOwner.kind == "compat" then
+				print("|cff66ccffPureFade:|r '|cffffff00" .. (frameName or existingOwner.label) .. "|r' is managed by |cffffff00" .. existingOwner.label .. "|r and ignored automatically.")
+				OpenPage("addons")
+				RefreshAllPages()
+				return
+			end
 			print("|cff66ccffPureFade:|r '|cffffff00" .. existingOwner.label .. "|r' is already managed — opening its settings.")
 			if existingOwner.kind == "element" then
 				OpenPage("elements")
@@ -1573,22 +1587,33 @@ local function BuildElementsPage()
 			row.label:SetText(item.label)
 			row.groupBtn:SetText(cfg.group or "None")
 			local isAlways = cfg.alwaysShow and true or false
+			local yieldKey = item.isCustom and ("custom:" .. item.key) or item.key
+			local isYieldedCF = ns.IsElementYieldedToControllerForever and ns.IsElementYieldedToControllerForever(yieldKey, db) or false
 			row.alwaysCB:SetChecked(isAlways)
 			row.hoverCB:SetChecked(cfg.hover ~= false)
 			local trigText, trigFull = SummarizeTriggers(cfg.triggers)
 			row.trigBtn:SetWidth(item.isCustom and 148 or 174)
-			row.trigBtn:SetText(trigText)
-			row.trigBtn:SetEnabled(not isAlways)
-			AttachTooltip(row.trigBtn, "Active Triggers",
-				isAlways and "Disabled while Always Show is checked." or (trigFull or "None (only fades/reveals on hover or group sync)"))
+			if isYieldedCF then
+				row.trigBtn:SetText("Managed by CF")
+				row.trigBtn:SetEnabled(false)
+				AttachTooltip(row.trigBtn, "Managed by Controller Forever",
+					"PureFade is leaving this element untouched so Controller Forever's own visibility & Show-on-Press work natively. You can change this on the Addons page.")
+			else
+				row.trigBtn:SetText(trigText)
+				row.trigBtn:SetEnabled(not isAlways)
+				AttachTooltip(row.trigBtn, "Active Triggers",
+					isAlways and "Disabled while Always Show is checked." or (trigFull or "None (only fades/reveals on hover or group sync)"))
+			end
 
 			row.alwaysCB:SetScript("OnClick", function(self)
 				if not GuardEditable() then self:SetChecked(cfg.alwaysShow and true or false); return end
 				cfg.alwaysShow = self:GetChecked() and true or false
-				row.trigBtn:SetEnabled(not cfg.alwaysShow)
-				local _, curFull = SummarizeTriggers(cfg.triggers)
-				AttachTooltip(row.trigBtn, "Active Triggers",
-					cfg.alwaysShow and "Disabled while Always Show is checked." or (curFull or "None (only fades/reveals on hover or group sync)"))
+				if not isYieldedCF then
+					row.trigBtn:SetEnabled(not cfg.alwaysShow)
+					local _, curFull = SummarizeTriggers(cfg.triggers)
+					AttachTooltip(row.trigBtn, "Active Triggers",
+						cfg.alwaysShow and "Disabled while Always Show is checked." or (curFull or "None (only fades/reveals on hover or group sync)"))
+				end
 				if ns.ForceRefresh then ns.ForceRefresh() end
 			end)
 
@@ -2406,6 +2431,41 @@ local function BuildAddonsPage()
 	pickHint:SetTextColor(0.75, 0.75, 0.75)
 	pickHint:SetText("Add any unsupported addon frame with 1 click.")
 
+	-- Controller Forever compatibility card (only shown when ControllerForever is loaded)
+	local cfCompatCard = CreateFrame("Frame", nil, content, "BackdropTemplate")
+	cfCompatCard:SetSize(565, 92)
+	cfCompatCard:SetBackdrop({
+		bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+		edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+		tile = true, tileSize = 16, edgeSize = 12,
+		insets = { left = 3, right = 3, top = 3, bottom = 3 },
+	})
+	cfCompatCard:SetBackdropColor(0.08, 0.11, 0.14, 0.75)
+	cfCompatCard:SetBackdropBorderColor(0.35, 0.62, 0.85, 0.85)
+	cfCompatCard:Hide()
+
+	cfCompatCard.titleFS = cfCompatCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	cfCompatCard.titleFS:SetPoint("TOPLEFT", cfCompatCard, "TOPLEFT", 12, -10)
+	cfCompatCard.titleFS:SetText("Controller Forever |cff77ccff(Detected)|r")
+
+	cfCompatCard.cb = CreateFrame("CheckButton", nil, cfCompatCard, "UICheckButtonTemplate")
+	cfCompatCard.cb:SetSize(22, 22)
+	cfCompatCard.cb:SetPoint("TOPLEFT", cfCompatCard.titleFS, "BOTTOMLEFT", -3, -4)
+
+	cfCompatCard.cbLbl = cfCompatCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	cfCompatCard.cbLbl:SetPoint("LEFT", cfCompatCard.cb, "RIGHT", 4, 0)
+	cfCompatCard.cbLbl:SetText("Leave Controller Forever UI untouched (Recommended)")
+
+	cfCompatCard.descFS = cfCompatCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	cfCompatCard.descFS:SetPoint("TOPLEFT", cfCompatCard.cb, "BOTTOMLEFT", 4, -2)
+	cfCompatCard.descFS:SetWidth(540)
+	cfCompatCard.descFS:SetJustifyH("LEFT")
+	cfCompatCard.descFS:SetTextColor(0.75, 0.82, 0.90)
+	cfCompatCard.descFS:SetText("Automatically ignores Controller Forever's frames and yields Gamepad Action Bars, Reticle, and any active CF Cast Bar or Keyboard Mode bar overrides so CF's own Show-on-Press & visibility work natively.")
+
+	AttachTooltip(cfCompatCard.cb, "Controller Forever Compatibility",
+		"When enabled, PureFade never modifies Controller Forever's frames or the Blizzard bars Controller Forever manages, while still fading Minimap, Chat, Unit Frames, Quest Tracker, Buffs, and Debuffs normally.")
+
 	local emptyNotice = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	emptyNotice:SetPoint("TOPLEFT", content, "TOPLEFT", 6, -64)
 	emptyNotice:SetWidth(555)
@@ -2565,10 +2625,33 @@ local function BuildAddonsPage()
 		local headerIdx = 0
 		local cardIdx = 0
 
+		local cfLoaded = ns.IsControllerForeverLoaded and ns.IsControllerForeverLoaded() or false
+		if cfLoaded then
+			cfCompatCard:ClearAllPoints()
+			cfCompatCard:SetPoint("TOPLEFT", content, "TOPLEFT", 4, y)
+			cfCompatCard.cb:SetChecked(db.compatControllerForever ~= false)
+			cfCompatCard.cb:SetScript("OnClick", function(self)
+				if not GuardEditable() then self:SetChecked(db.compatControllerForever ~= false); return end
+				db.compatControllerForever = self:GetChecked() and true or false
+				if ns.ForceRefresh then ns.ForceRefresh() end
+				RefreshAllPages()
+			end)
+			cfCompatCard:Show()
+			y = y - 102
+		else
+			cfCompatCard:Hide()
+		end
+
 		if #sectionOrder == 0 then
-			emptyNotice:SetText("No built-in supported addons are currently loaded. Use 'Pick Frame on Screen' above to add any addon frame.")
-			emptyNotice:Show()
-			y = -92
+			if cfLoaded then
+				emptyNotice:Hide()
+			else
+				emptyNotice:ClearAllPoints()
+				emptyNotice:SetPoint("TOPLEFT", content, "TOPLEFT", 6, y - 6)
+				emptyNotice:SetText("No built-in supported addons are currently loaded. Use 'Pick Frame on Screen' above to add any addon frame.")
+				emptyNotice:Show()
+				y = y - 48
+			end
 		else
 			emptyNotice:Hide()
 			for _, secName in ipairs(sectionOrder) do

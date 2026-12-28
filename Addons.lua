@@ -198,6 +198,153 @@ for _, entry in ipairs(ns.SUPPORTED_ADDONS) do
 end
 
 --------------------------------------------------------------------------------
+-- CONTROLLER FOREVER COMPATIBILITY (read-only detection, zero-config hands-off)
+--------------------------------------------------------------------------------
+function ns.IsControllerForeverLoaded()
+	return ns.IsAddOnLoadedSafe("ControllerForever")
+end
+
+function ns.IsControllerForeverCompatActive(db)
+	db = db or (ns.GetDB and ns.GetDB())
+	if db and db.compatControllerForever == false then
+		return false
+	end
+	return ns.IsControllerForeverLoaded()
+end
+
+function ns.IsControllerForeverFrameName(name)
+	return type(name) == "string" and name:find("^ControllerForever") ~= nil
+end
+
+local function ReadControllerForeverState()
+	local cf = _G.ControllerForever
+	if not IsReadableTable(cf) then
+		return false, false, false, nil
+	end
+	local isPaused = false
+	local isResting = false
+	local isKeyMode = false
+
+	local rb = cf.RuleBar
+	if IsReadableTable(rb) then
+		if type(rb.isPaused) == "function" then
+			local ok, val = pcall(rb.isPaused)
+			if ok then isPaused = SafeBool(val) end
+		end
+		if type(rb.isResting) == "function" then
+			local ok, val = pcall(rb.isResting)
+			if ok then isResting = SafeBool(val) end
+		else
+			isResting = isPaused
+		end
+	end
+
+	local mode = cf.Mode
+	if IsReadableTable(mode) and type(mode.keys) == "function" then
+		local ok, val = pcall(mode.keys)
+		if ok then isKeyMode = SafeBool(val) end
+	end
+
+	return isPaused, isResting, isKeyMode, cf
+end
+
+local CF_CASTBAR_FRAMES = {
+	PlayerCastingBarFrame = true,
+	OverlayPlayerCastingBarFrame = true,
+	CastingBarFrame = true,
+}
+
+-- Returns "Controller Forever" if `frame` / `elementKey` should be left completely untouched by PureFade
+function ns.GetControllerForeverYieldReason(frame, elementKey, db)
+	if not ns.IsControllerForeverCompatActive(db) then
+		return nil
+	end
+
+	-- Any custom:ControllerForever* entry or ControllerForever* frame is always yielded
+	if type(elementKey) == "string" and elementKey:sub(1, 7) == "custom:" then
+		if ns.IsControllerForeverFrameName(elementKey:sub(8)) then
+			return "Controller Forever"
+		end
+	end
+
+	local frameName
+	if IsUsableFrame(frame) and frame.GetName then
+		local ok, n = pcall(frame.GetName, frame)
+		if ok and type(n) == "string" and not ns.IsSecret(n) then
+			frameName = n
+		end
+	end
+	if frameName and ns.IsControllerForeverFrameName(frameName) then
+		return "Controller Forever"
+	end
+
+	local isPaused, isResting, isKeyMode, cf = ReadControllerForeverState()
+	if isResting then
+		return nil
+	end
+
+	-- Gamepad Mode (or early init before CF finishes loading): yield Gamepad Action Bars & Reticle
+	if not isKeyMode and not isPaused then
+		if elementKey == "gamepadbars" or frame == _G.GamepadMainActionBarFrame or frameName == "GamepadMainActionBarFrame" then
+			return "Controller Forever"
+		end
+		if elementKey == "gamepadreticle" or frame == _G.GamepadReticle or frameName == "GamepadReticle" then
+			return "Controller Forever"
+		end
+	end
+
+	-- Cast bar override: CF hides Blizzard's cast bar when CastBar mode is "own" or "hidden"
+	if cf and IsReadableTable(cf.CastBar) and type(cf.CastBar.mode) == "function" then
+		local ok, cbMode = pcall(cf.CastBar.mode)
+		if ok and type(cbMode) == "string" and cbMode ~= "game" then
+			if elementKey == "castbar" or (frameName and CF_CASTBAR_FRAMES[frameName]) then
+				return "Controller Forever"
+			end
+		end
+	end
+
+	-- Keyboard Mode: yield Blizzard action bars / totem bar / bags bar currently hidden by CF
+	if isKeyMode and cf then
+		local kb = cf.KeyBars
+		if IsReadableTable(kb) and IsReadableTable(kb.state) then
+			if frameName and IsReadableTable(kb.state.hid) and kb.state.hid[frameName] then
+				return "Controller Forever"
+			end
+			if SafeBool(kb.state.totemsHid) and (elementKey == "totembar" or frameName == "MultiCastActionBarFrame") then
+				return "Controller Forever"
+			end
+		end
+		local kc = cf.KeyCorner
+		if IsReadableTable(kc) and IsReadableTable(kc.state) and SafeBool(kc.state.hid) then
+			if elementKey == "bags" or frame == _G.BagsBar or frameName == "BagsBar" then
+				return "Controller Forever"
+			end
+		end
+	end
+
+	return nil
+end
+
+function ns.IsElementYieldedToControllerForever(elementKey, db)
+	if not ns.IsControllerForeverCompatActive(db) then
+		return false
+	end
+	if ns.GetControllerForeverYieldReason(nil, elementKey, db) then
+		return true
+	end
+	local el = ns.ELEMENT_BY_KEY and ns.ELEMENT_BY_KEY[elementKey]
+	if el and el.frames then
+		for _, fn in ipairs(el.frames) do
+			local f = _G[fn]
+			if f and ns.GetControllerForeverYieldReason(f, elementKey, db) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+--------------------------------------------------------------------------------
 -- 1-CLICK VISUAL FRAME PICKER (for any unsupported addon)
 --------------------------------------------------------------------------------
 local pickerActive = false
@@ -352,10 +499,17 @@ function ns.StartFramePicker(onPicked)
 		local frame, name = FindNamedFrameUnderCursor()
 
 		if frame and name then
-			local owner = ns.FindExistingOwner and ns.FindExistingOwner(frame) or nil
+			local yieldReason = ns.GetControllerForeverYieldReason and ns.GetControllerForeverYieldReason(frame, nil) or nil
+			local owner = yieldReason and { kind = "compat", key = "controllerforever", label = yieldReason }
+				or (ns.FindExistingOwner and ns.FindExistingOwner(frame))
+				or nil
 			pickerTargetName = name
 			pickerTargetOwner = owner
-			if owner then
+			if owner and owner.kind == "compat" then
+				pickerBanner.nameFS:SetText("|cff77ccffIgnored automatically:|r |cffffff00" .. owner.label .. "|r — Left-Click for Addons settings")
+				pickerHighlight:SetBackdropColor(0.3, 0.7, 1, 0.16)
+				pickerHighlight:SetBackdropBorderColor(0.35, 0.78, 1, 1)
+			elseif owner then
 				pickerBanner.nameFS:SetText("|cff77ccffAlready managed:|r |cffffff00" .. owner.label .. "|r — Left-Click to open settings")
 				pickerHighlight:SetBackdropColor(0.3, 0.7, 1, 0.16)
 				pickerHighlight:SetBackdropBorderColor(0.35, 0.78, 1, 1)
